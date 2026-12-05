@@ -95,8 +95,7 @@ void TwoStageStochasticBlock::generate_abstract_constraints(
  // Ensure variables are generated first
  if( ! variables_generated() ) generate_abstract_variables();
 
- bool gen_seq_anchr_cnstrs = true; // 0: anchor, 1: sequential, sequential by
-				   // default
+ bool gen_seq_anchr_cnstrs = false; // 0: anchor (default), 1: sequential
  if( ( ! stcc ) && f_BlockConfig )
   stcc = f_BlockConfig->f_static_constraints_Configuration;
  if( auto sci = dynamic_cast< SimpleConfiguration< int > * >( stcc ) )

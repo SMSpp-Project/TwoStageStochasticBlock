@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- the non-anticipativity constraints are in the anchor form by default,
+  i.e., when the `BlockConfig` gives no `f_static_constraints_Configuration`;
+  the sequential one, the default before, is asked with value 1
+
 - the makefiles give the shared library of the module by default, a DLL on
   Windows, as CMake does, and its objects with `SMSppSTATIC` [see
   `lib/makefile-shared` of SMS++]

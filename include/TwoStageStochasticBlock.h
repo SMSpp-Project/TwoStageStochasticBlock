@@ -148,6 +148,17 @@ namespace SMSpp_di_unipi_it {
 
 /*--------------------------------------------------------------------------*/
  /// generate the static constraint of the TwoStageStochasticBlock
+ /** This method generates the non-anticipativity constraints, which tie
+  * the here-and-now Variable of the scenarios, in one of two forms chosen
+  * by stcc, a SimpleConfiguration< int > (if stcc is nullptr, by the
+  * f_static_constraints_Configuration of the BlockConfig, if any):
+  *
+  * - 0 (the default): anchor, \f$x^0 = x^s\f$ for \f$s = 1, \dots, S - 1\f$;
+  *
+  * - 1: sequential, \f$x^{s-1} = x^s\f$ for \f$s = 1, \dots, S - 1\f$.
+  *
+  * The two forms define the same set and the same Lagrangian bound, but
+  * the dual of the anchor one is usually far better conditioned. */
 
  void generate_abstract_constraints( Configuration * stcc = nullptr ) override;
 
