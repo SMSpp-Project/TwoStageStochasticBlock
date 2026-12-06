@@ -315,118 +315,25 @@ AbstractBlock * TwoStageStochasticBlock::get_Benders_form( void )
    return( nullptr );
 
  auto root = new AbstractBlock();
-
- /* the box of a design Variable is not on the Variable: the units state it
-  * as a OneVarConstraint of their own, which is one of the "active stuff" of
-  * the Variable, so the bounds are collected from there and intersected with
-  * whatever the Variable itself declares */
-
- auto x = new std::vector< ColVariable >( n );
- auto bnd = new std::vector< BoxConstraint >( n );
-
- for( Index j = 0 ; j < n ; ++j ) {
-  auto lo = xk[ 0 ][ j ]->get_lb() , up = xk[ 0 ][ j ]->get_ub();
-  for( Index a = 0 ; a < xk[ 0 ][ j ]->get_num_active() ; ++a )
-   if( auto ovc = dynamic_cast< OneVarConstraint * >(
-                                         xk[ 0 ][ j ]->get_active( a ) ) ) {
-    lo = std::max( lo , double( ovc->get_lhs() ) );
-    up = std::min( up , double( ovc->get_rhs() ) );
-    }
-
-  // a design that counts modules is integer in the root as in the leaves
-  if( xk[ 0 ][ j ]->is_integer() )
-   ( *x )[ j ].is_integer( true , eNoMod );
-
-  ( *bnd )[ j ].set_variable( & ( *x )[ j ] );
-  ( *bnd )[ j ].set_lhs( lo );
-  ( *bnd )[ j ].set_rhs( up );
-  }
-
- root->add_static_variable( *x , "x" );
- root->add_static_constraint( *bnd , "design bound" );
+ auto x = add_Benders_copies( root , xk[ 0 ] , "x" , "design bound" );
 
  // the cost of the design, taken out of the Objective of every leaf and
  // recorded, so that give_back_Benders_form() can write it back
  v_Benders_cost.clear();
  std::vector< double > cost( n , 0 );
-
  for( Index l = 0 ; l < L ; ++l )
-  for( Index j = 0 ; j < n ; ++j ) {
-   auto var = xk[ l ][ j ];
-   for( Index a = 0 ; a < var->get_num_active() ; ++a ) {
-    auto obj = dynamic_cast< FRealObjective * >( var->get_active( a ) );
-    if( ! obj )
-     continue;
+  for( Index j = 0 ; j < n ; ++j )
+   cost[ j ] += take_Benders_cost( xk[ l ][ j ] , this , v_Benders_cost );
 
-    if( auto lf = dynamic_cast< LinearFunction * >( obj->get_function() ) ) {
-     // the term enters the master with the weight of its Objective in this
-     // Block [see Block::set_objective_weight()], the probability of the
-     // scenario comprised
-     const double w = obj->get_Block()->get_objective_weight( this );
-     const auto & vv = lf->get_v_var();
-     for( Index i = 0 ; i < vv.size() ; ++i )
-      if( vv[ i ].first == var ) {
-       cost[ j ] += w * vv[ i ].second;
-       v_Benders_cost.emplace_back( lf , var , vv[ i ].second );
-       lf->remove_variable( i );
-       break;
-       }
-     }
-    break;
-    }
-   }
+ add_Benders_objective( root , *x , cost );
+ const auto xp = Benders_pointers( *x );
 
- /* Every design Variable enters the Objective of the root, those that cost
-  * nothing with a zero coefficient: a bundle solving the master in its
-  * sparse mode asks its linear part to cover all the Variable the value
-  * functions are active in, and they are active in all of them. */
-
- auto rlf = new LinearFunction();
- for( Index j = 0 ; j < n ; ++j )
-  rlf->add_variable( & ( *x )[ j ] , cost[ j ] );
-
- auto robj = new FRealObjective( root , rlf );
- robj->set_sense( Objective::eMin );
- root->set_objective( robj );
-
- /* one sub-Block per leaf, the wrapper carrying the coupling and the weight
-  * of the ancestors of the leaf below this Block, which the leaf leaves
-  * behind while keeping its own */
- v_Benders_father.resize( L );
+ // one sub-Block per leaf, a wrapper with the coupling
+ v_Benders_father.clear();
  for( Index l = 0 ; l < L ; ++l ) {
-  auto leaf = get_leaf_block( l );
-  const double wa = leaf->get_objective_weight( this ) /
-                    leaf->get_objective_weight();
-  v_Benders_father[ l ] = leaf->get_f_Block();
-  auto sub = new AbstractBlock( root );
-  if( wa != 1 )
-   sub->set_objective_weight( wa );
-
-  /* the wrapper adds nothing to the Objective of the leaf, but it has to say
-   * which way the subproblem goes: a Block with no Objective answers eUndef,
-   * and the sign of the cuts is read off that */
-
-  auto sof = new FRealObjective();
-  sof->set_function( new LinearFunction() );
-  sof->set_sense( Objective::eMin );
-  sub->set_objective( sof );
-
-  auto cns = new std::list< FRowConstraint >( n );
-  Index j = 0;
-  for( auto & c : *cns ) {
-   auto lf = new LinearFunction();
-   lf->add_variable( xk[ l ][ j ] , 1 );
-   lf->add_variable( & ( *x )[ j ] , -1 );
-   c.set_function( lf );
-   c.set_lhs( - Inf< double >() );
-   c.set_rhs( 0 );
-   ++j;
-   }
-
-  sub->add_dynamic_constraint( *cns , "link" );
-  leaf->set_f_Block( sub );
-  sub->add_nested_Block( leaf );
-  root->add_nested_Block( sub );
+  auto sub = add_Benders_wrapper( root , get_leaf_block( l ) , this ,
+				  v_Benders_father );
+  add_Benders_link( sub , xk[ l ] , xp , "link" );
   }
 
  return( root );
@@ -448,26 +355,204 @@ void TwoStageStochasticBlock::give_back_Benders_form( AbstractBlock * form )
                                 "give_back_Benders_form: not the form of "
                                 "this TwoStageStochasticBlock" ) );
 
- for( Index l = 0 ; l < subs.size() ; ++l ) {
-  auto sub = static_cast< AbstractBlock * >( subs[ l ] );
-  auto & nested = sub->access_nested_Blocks();
-  for( auto leaf : nested )
-   leaf->set_f_Block( v_Benders_father[ l ] );
-  nested.clear();
-  }
+ for( Index l = 0 ; l < subs.size() ; ++l )
+  give_back_Benders_leaf( subs[ l ] , v_Benders_father[ l ] );
 
  // the coupling refers to the Variable of the leaves, which are alive, so
  // deleting the form unregisters it from them
  delete form;
 
  // the cost of the design back where it was
- for( auto & [ lf , var , coeff ] : v_Benders_cost )
-  lf->add_variable( var , coeff );
-
- v_Benders_cost.clear();
+ give_back_Benders_cost( v_Benders_cost );
  v_Benders_father.clear();
 
  }  // end( TwoStageStochasticBlock::give_back_Benders_form )
+
+/*--------------------------------------------------------------------------*/
+
+std::vector< ColVariable > * TwoStageStochasticBlock::add_Benders_copies(
+			       AbstractBlock * b ,
+			       const std::vector< ColVariable * > & ref ,
+			       const std::string & name ,
+			       const std::string & bname , bool integer )
+{
+ const Index n = ref.size();
+
+ /* the box of a design Variable is not on the Variable: the units state it
+  * as a OneVarConstraint of their own, which is one of the "active stuff" of
+  * the Variable, so the bounds are collected from there and intersected with
+  * whatever the Variable itself declares */
+
+ auto x = new std::vector< ColVariable >( n );
+ auto bnd = new std::vector< BoxConstraint >( n );
+
+ for( Index j = 0 ; j < n ; ++j ) {
+  auto lo = ref[ j ]->get_lb() , up = ref[ j ]->get_ub();
+  for( Index a = 0 ; a < ref[ j ]->get_num_active() ; ++a )
+   if( auto ovc = dynamic_cast< OneVarConstraint * >(
+                                              ref[ j ]->get_active( a ) ) ) {
+    lo = std::max( lo , double( ovc->get_lhs() ) );
+    up = std::min( up , double( ovc->get_rhs() ) );
+    }
+
+  // a design that counts modules is integer in the master as in the leaves
+  if( integer && ref[ j ]->is_integer() )
+   ( *x )[ j ].is_integer( true , eNoMod );
+
+  ( *bnd )[ j ].set_variable( & ( *x )[ j ] );
+  ( *bnd )[ j ].set_lhs( lo );
+  ( *bnd )[ j ].set_rhs( up );
+  }
+
+ b->add_static_variable( *x , std::string( name ) );
+ b->add_static_constraint( *bnd , std::string( bname ) );
+ return( x );
+
+ }  // end( TwoStageStochasticBlock::add_Benders_copies )
+
+/*--------------------------------------------------------------------------*/
+
+double TwoStageStochasticBlock::take_Benders_cost( ColVariable * var ,
+						    const Block * upto ,
+						    BendersCost & cost )
+{
+ for( Index a = 0 ; a < var->get_num_active() ; ++a ) {
+  auto obj = dynamic_cast< FRealObjective * >( var->get_active( a ) );
+  if( ! obj )
+   continue;
+
+  if( auto lf = dynamic_cast< LinearFunction * >( obj->get_function() ) ) {
+   // the term enters the master with the weight of its Objective in upto
+   // [see Block::set_objective_weight()], the probability of the scenario
+   // comprised
+   const double w = obj->get_Block()->get_objective_weight( upto );
+   const auto & vv = lf->get_v_var();
+   for( Index i = 0 ; i < vv.size() ; ++i )
+    if( vv[ i ].first == var ) {
+     const double c = vv[ i ].second;
+     cost.emplace_back( lf , var , c );
+     lf->remove_variable( i );
+     return( w * c );
+     }
+   }
+  break;
+  }
+ return( 0 );
+
+ }  // end( TwoStageStochasticBlock::take_Benders_cost )
+
+/*--------------------------------------------------------------------------*/
+
+void TwoStageStochasticBlock::give_back_Benders_cost( BendersCost & cost )
+{
+ for( auto & [ lf , var , coeff ] : cost )
+  lf->add_variable( var , coeff );
+ cost.clear();
+ }
+
+/*--------------------------------------------------------------------------*/
+
+void TwoStageStochasticBlock::add_Benders_objective( Block * b ,
+					   std::vector< ColVariable > & x ,
+					   const std::vector< double > & c ,
+					   std::vector< ColVariable > * z )
+{
+ /* Every master Variable enters the Objective, those that cost nothing with
+  * a zero coefficient: a bundle solving the master in its sparse mode asks
+  * its linear part to cover all the Variable the value functions are active
+  * in, and they are active in all of them. */
+
+ auto lf = new LinearFunction();
+ for( Index j = 0 ; j < x.size() ; ++j )
+  lf->add_variable( & x[ j ] , c[ j ] );
+ if( z )
+  for( auto & v : *z )
+   lf->add_variable( & v , 0 );
+
+ auto obj = new FRealObjective( b , lf );
+ obj->set_sense( Objective::eMin );
+ b->set_objective( obj );
+
+ }  // end( TwoStageStochasticBlock::add_Benders_objective )
+
+/*--------------------------------------------------------------------------*/
+
+void TwoStageStochasticBlock::add_Benders_link( AbstractBlock * b ,
+				       const std::vector< ColVariable * > & u ,
+				       const std::vector< ColVariable * > & z ,
+				       const std::string & name )
+{
+ auto cns = new std::list< FRowConstraint >( u.size() );
+ Index j = 0;
+ for( auto & c : *cns ) {
+  auto lf = new LinearFunction();
+  lf->add_variable( u[ j ] , 1 );
+  lf->add_variable( z[ j ] , -1 );
+  c.set_function( lf );
+  c.set_lhs( - Inf< double >() );
+  c.set_rhs( 0 );
+  ++j;
+  }
+ b->add_dynamic_constraint( *cns , std::string( name ) );
+
+ }  // end( TwoStageStochasticBlock::add_Benders_link )
+
+/*--------------------------------------------------------------------------*/
+
+std::vector< ColVariable * > TwoStageStochasticBlock::Benders_pointers(
+					     std::vector< ColVariable > & v )
+{
+ std::vector< ColVariable * > p;
+ p.reserve( v.size() );
+ for( auto & x : v )
+  p.push_back( & x );
+ return( p );
+ }
+
+/*--------------------------------------------------------------------------*/
+
+AbstractBlock * TwoStageStochasticBlock::add_Benders_wrapper(
+					  AbstractBlock * father ,
+					  Block * leaf , const Block * upto ,
+					  std::vector< Block * > & fathers )
+{
+ /* the wrapper carries the weight of the ancestors of the leaf below upto,
+  * which the leaf leaves behind while keeping its own */
+
+ auto sub = new AbstractBlock( father );
+ const double wa = leaf->get_objective_weight( upto ) /
+                   leaf->get_objective_weight();
+ if( wa != 1 )
+  sub->set_objective_weight( wa );
+
+ /* the wrapper adds nothing to the Objective of the leaf, but it has to say
+  * which way the subproblem goes: a Block with no Objective answers eUndef,
+  * and the sign of the cuts is read off that */
+
+ auto sof = new FRealObjective();
+ sof->set_function( new LinearFunction() );
+ sof->set_sense( Objective::eMin );
+ sub->set_objective( sof );
+
+ fathers.push_back( leaf->get_f_Block() );
+ leaf->set_f_Block( sub );
+ sub->add_nested_Block( leaf );
+ father->add_nested_Block( sub );
+ return( sub );
+
+ }  // end( TwoStageStochasticBlock::add_Benders_wrapper )
+
+/*--------------------------------------------------------------------------*/
+
+void TwoStageStochasticBlock::give_back_Benders_leaf( Block * wrapper ,
+						      Block * father )
+{
+ auto & nested = static_cast< AbstractBlock * >( wrapper
+						)->access_nested_Blocks();
+ for( auto leaf : nested )
+  leaf->set_f_Block( father );
+ nested.clear();
+ }
 
 /*--------------------------------------------------------------------------*/
 /*----------------------- Methods for handling Solution --------------------*/

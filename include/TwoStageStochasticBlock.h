@@ -569,7 +569,7 @@ namespace SMSpp_di_unipi_it {
   * nothing, if there are no static here-and-now Variable or the leaves do
   * not all have the same number of them. */
 
- AbstractBlock * get_Benders_form( void );
+ virtual AbstractBlock * get_Benders_form( void );
 
 /*--------------------------------------------------------------------------*/
  /// gives back what get_Benders_form() has taken, and deletes the form
@@ -579,7 +579,7 @@ namespace SMSpp_di_unipi_it {
   * have no Solver attached any longer. The Variable of the leaves keep the
   * values the solution of the form has left in them. */
 
- void give_back_Benders_form( AbstractBlock * form );
+ virtual void give_back_Benders_form( AbstractBlock * form );
 
 /*--------------------------------------------------------------------------*/
 /*----------------------- Methods for handling Solution --------------------*/
@@ -679,6 +679,65 @@ namespace SMSpp_di_unipi_it {
  ///< The probability of each scenario, empty if there is no ScenarioGenerator
 
  std::vector< std::unique_ptr< AbstractPath > > v_paths_to_static_vars;
+
+/*--------------------------------------------------------------------------*/
+ /// the terms of the cost of a design taken out of the leaves: the
+ /// LinearFunction, the Variable and its coefficient
+ using BendersCost = std::vector<
+		     std::tuple< LinearFunction * , ColVariable * , double > >;
+
+ /// adds to \p b a static group \p name of copies of the Variable \p ref,
+ /// with the integrality of each if \p integer and, as the static
+ /// Constraint group \p bname, its box, i.e., the intersection of its
+ /// bounds with those it is given as OneVarConstraint; returns the copies
+ /// [see get_Benders_form()]
+ static std::vector< ColVariable > * add_Benders_copies(
+			       AbstractBlock * b ,
+			       const std::vector< ColVariable * > & ref ,
+			       const std::string & name ,
+			       const std::string & bname ,
+			       bool integer = true );
+
+ /// takes the term of \p var out of the LinearFunction of the Objective it
+ /// is active in, recording it in \p cost, and returns its coefficient
+ /// times the weight of that Objective in \p upto [see
+ /// Block::get_objective_weight()], or 0 if there is none
+ static double take_Benders_cost( ColVariable * var , const Block * upto ,
+				  BendersCost & cost );
+
+ /// writes back into the leaves the terms that take_Benders_cost() took
+ static void give_back_Benders_cost( BendersCost & cost );
+
+ /// gives \p b the Objective min c x + 0 z of a master of the Benders form,
+ /// each master Variable entering it, those that cost nothing with a zero
+ /// coefficient [see get_Benders_form()]
+ static void add_Benders_objective( Block * b ,
+				    std::vector< ColVariable > & x ,
+				    const std::vector< double > & c ,
+				    std::vector< ColVariable > * z = nullptr );
+
+ /// adds to \p b the dynamic group \p name of the rows u_j - z_j <= 0, the
+ /// coupling of a copy u to its master z
+ static void add_Benders_link( AbstractBlock * b ,
+			       const std::vector< ColVariable * > & u ,
+			       const std::vector< ColVariable * > & z ,
+			       const std::string & name );
+
+ /// the pointers to the Variable of \p v
+ static std::vector< ColVariable * > Benders_pointers(
+					    std::vector< ColVariable > & v );
+
+ /// moves \p leaf into a new wrapper, a sub-Block of \p father, which
+ /// carries the weight of the ancestors of the leaf below \p upto and an
+ /// empty Objective that says which way the subproblem goes, and records
+ /// the father of the leaf in \p fathers; returns the wrapper
+ static AbstractBlock * add_Benders_wrapper( AbstractBlock * father ,
+					  Block * leaf , const Block * upto ,
+					  std::vector< Block * > & fathers );
+
+ /// takes the leaf out of \p wrapper, which must then not delete it, and
+ /// gives it back to \p father
+ static void give_back_Benders_leaf( Block * wrapper , Block * father );
  ///< The AbstractPath to the affected here-and-now static ColVariable
 
  std::vector< std::unique_ptr< AbstractPath > > v_paths_to_dynamic_vars;
@@ -734,8 +793,7 @@ namespace SMSpp_di_unipi_it {
  std::vector< Block * > v_Benders_father;
  ///< the father of each leaf before get_Benders_form() moved it
 
- std::vector< std::tuple< LinearFunction * , ColVariable * , double > >
-                                                        v_Benders_cost;
+ BendersCost v_Benders_cost;
  ///< the terms of the cost of the design taken out of the leaves
 
  SMSpp_insert_in_factory_h;

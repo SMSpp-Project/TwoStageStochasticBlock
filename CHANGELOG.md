@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `get_Benders_form()` and `give_back_Benders_form()` are virtual, so that a
+  derived class gives its own form, and their steps (the copies of the
+  master, with their box and integrality, the cost taken out of the leaves
+  and written back, the coupling rows, the wrapper of a leaf and its
+  Objective) are protected static methods that such a form reuses
+
 - the non-anticipativity constraints are in the anchor form by default,
   i.e., when the `BlockConfig` gives no `f_static_constraints_Configuration`;
   the sequential one, the default before, is asked with value 1
