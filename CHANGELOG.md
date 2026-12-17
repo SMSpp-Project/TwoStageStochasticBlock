@@ -19,6 +19,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   i.e., when the `BlockConfig` gives no `f_static_constraints_Configuration`;
   the sequential one, the default before, is asked with value 1
 
+- the documentation of `TwoStageStochasticBlock` writes the two-stage
+  problem and its extensive form (Birge and Louveaux 2011), cites the
+  L-shaped method of Van Slyke and Wets (1969) for `get_Benders_form()`,
+  says that any nonzero value of `f_static_constraints_Configuration` gives
+  the sequential non-anticipativity form, and proves why the anchor one is
+  better conditioned: the Gram matrix of its rows has condition number S,
+  that of the sequential rows about 4 S^2 / pi^2
+
 - the makefiles give the shared library of the module by default, a DLL on
   Windows, as CMake does, and its objects with `SMSppSTATIC` [see
   `lib/makefile-shared` of SMS++]

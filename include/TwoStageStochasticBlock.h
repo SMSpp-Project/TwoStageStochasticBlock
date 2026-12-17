@@ -59,6 +59,30 @@ namespace SMSpp_di_unipi_it {
 /** The TwoStageStochasticBlock is a class that derives from Block and
  * represents a two-stage stochastic programming problem.
  *
+ * The problem is the two-stage stochastic program
+ * \f[
+ *   \min \Bigl\{ \, c^\top x + \sum_{s=0}^{S-1} p_s Q( x , \xi_s ) \, : \,
+ *                x \in X \, \Bigr\} \,, \qquad
+ *   Q( x , \xi ) = \min \{ \, q( \xi )^\top y \, : \,
+ *                          W( \xi ) y = h( \xi ) - T( \xi ) x \,, \;
+ *                          y \ge 0 \, \}
+ * \f]
+ * of [Birge and Louveaux, "Introduction to Stochastic Programming",
+ * Springer, 2nd ed. (2011)], with \f$ S \f$ scenarios \f$ \xi_s \f$ of
+ * probabilities \f$ p_s \f$ and the inner Block as the problem of one
+ * scenario (linear here for clarity; the inner Block may be any Block), and
+ * its extensive (deterministic equivalent) form is
+ * \f[
+ *   \min \Bigl\{ \, \sum_{s=0}^{S-1} p_s \bigl( c^\top x^s +
+ *                q( \xi_s )^\top y^s \bigr) \, : \,
+ *                ( x^s , y^s ) \in F( \xi_s ) \,, \;
+ *                x^0 = x^s \,, \; s = 1 , \dots , S - 1 \, \Bigr\} \,,
+ * \f]
+ * where \f$ F( \xi_s ) \f$ is the feasible set of the copy of scenario
+ * \f$ s \f$, \f$ x^s \f$ its copy of the here-and-now (first-stage)
+ * Variable, and the last constraints are the non-anticipativity ones
+ * [see generate_abstract_constraints()].
+ *
  * This class builds the extensive form of a two-stage stochastic problem by:
  * - Creating N copies of the inner deterministic Block (one per scenario)
  * - Adding non-anticipativity constraints to ensure first-stage variables
@@ -157,8 +181,18 @@ namespace SMSpp_di_unipi_it {
   *
   * - 1: sequential, \f$x^{s-1} = x^s\f$ for \f$s = 1, \dots, S - 1\f$.
   *
-  * The two forms define the same set and the same Lagrangian bound, but
-  * the dual of the anchor one is usually far better conditioned. */
+  * Any nonzero value gives the sequential form. The two forms define the
+  * same set and the same Lagrangian bound, but the dual of the anchor one
+  * is better conditioned, by the following argument of ours (no source):
+  * the rows of the anchor form are \f$ e_0 - e_s \f$, those of the
+  * sequential one \f$ e_{s-1} - e_s \f$, and the Gram matrix
+  * \f$ A A^\top \f$ of the \f$ S - 1 \f$ rows, on which the conditioning of
+  * the dual problem depends, is \f$ I + \mathbf{1} \mathbf{1}^\top \f$ for
+  * the anchor form, with eigenvalues 1 and \f$ S \f$, and the tridiagonal
+  * \f$ \mathrm{tridiag}( -1 , 2 , -1 ) \f$ for the sequential one, with
+  * eigenvalues \f$ 2 - 2 \cos( k \pi / S ) \f$, \f$ k = 1 , \dots , S - 1
+  * \f$; the condition number is then \f$ S \f$ for the anchor form and
+  * about \f$ 4 S^2 / \pi^2 \f$ for the sequential one. */
 
  void generate_abstract_constraints( Configuration * stcc = nullptr ) override;
 
@@ -545,7 +579,9 @@ namespace SMSpp_di_unipi_it {
 /*--------------------------------------------------------------------------*/
  /// returns the Benders form of the two-stage problem
  /** Returns a new AbstractBlock that describes the same problem as this one
-  * in the form a Benders decomposition asks for: its static Variable are a
+  * in the form a Benders decomposition (the L-shaped method of [Van Slyke
+  * and Wets, SIAM J. Appl. Math. 17(4) (1969), 638-663]) asks for: its
+  * static Variable are a
   * single copy of the static here-and-now Variable (with the integrality of
   * those of the first leaf and, as the only Constraint, their box, i.e., the
   * intersection of the bounds of the Variable with those the leaf states as
