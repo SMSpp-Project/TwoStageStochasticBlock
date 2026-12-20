@@ -40,6 +40,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `take_Benders_cost()` sets the coefficient of the Variable to 0 instead of
+  taking the Variable out of the LinearFunction, and
+  `give_back_Benders_cost()` writes it back: a Block that keeps its
+  Objective in its own data, e.g., a `BinaryKnapsackBlock`, does not read
+  the removal of a Variable, and its Solver kept the cost of the design that
+  the master pays already, which made the Lagrangian dual of a subproblem of
+  the Benders form too large wherever a multiplier stayed at 0 (Kelley lower
+  bound 354.97 above the optimum 344.44 in `batch-mmcf`)
+
 - in the form of `get_Benders_form()` the sub-Block of a leaf carries the
   weight of the ancestors of the leaf below the `TwoStageStochasticBlock`,
   which was lost when the leaf was moved, e.g., the probability of a

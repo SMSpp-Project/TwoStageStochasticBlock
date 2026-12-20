@@ -735,9 +735,9 @@ namespace SMSpp_di_unipi_it {
 			       bool integer = true );
 
  /// takes the term of \p var out of the LinearFunction of the Objective it
- /// is active in, recording it in \p cost, and returns its coefficient
- /// times the weight of that Objective in \p upto [see
- /// Block::get_objective_weight()], or 0 if there is none
+ /// is active in, by setting its coefficient to 0, records it in \p cost,
+ /// and returns its coefficient times the weight of that Objective in
+ /// \p upto [see Block::get_objective_weight()], or 0 if there is none
  static double take_Benders_cost( ColVariable * var , const Block * upto ,
 				  BendersCost & cost );
 

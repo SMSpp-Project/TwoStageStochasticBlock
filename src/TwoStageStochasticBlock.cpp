@@ -424,16 +424,19 @@ double TwoStageStochasticBlock::take_Benders_cost( ColVariable * var ,
   if( auto lf = dynamic_cast< LinearFunction * >( obj->get_function() ) ) {
    // the term enters the master with the weight of its Objective in upto
    // [see Block::set_objective_weight()], the probability of the scenario
-   // comprised
+   // comprised; the coefficient is set to 0 rather than the Variable taken
+   // out, as a Block with a physical representation of its Objective (e.g.,
+   // a BinaryKnapsackBlock) translates a change of a coefficient into its
+   // data, but not necessarily the removal of a Variable, which would leave
+   // there the cost that the master pays already
    const double w = obj->get_Block()->get_objective_weight( upto );
-   const auto & vv = lf->get_v_var();
-   for( Index i = 0 ; i < vv.size() ; ++i )
-    if( vv[ i ].first == var ) {
-     const double c = vv[ i ].second;
-     cost.emplace_back( lf , var , c );
-     lf->remove_variable( i );
-     return( w * c );
-     }
+   const auto i = lf->is_active( var );
+   if( i < Inf< Index >() ) {
+    const double c = lf->get_v_var()[ i ].second;
+    cost.emplace_back( lf , var , c );
+    lf->modify_coefficient( i , 0 );
+    return( w * c );
+    }
    }
   break;
   }
@@ -445,8 +448,13 @@ double TwoStageStochasticBlock::take_Benders_cost( ColVariable * var ,
 
 void TwoStageStochasticBlock::give_back_Benders_cost( BendersCost & cost )
 {
- for( auto & [ lf , var , coeff ] : cost )
-  lf->add_variable( var , coeff );
+ for( auto & [ lf , var , coeff ] : cost ) {
+  const auto i = lf->is_active( var );
+  if( i < Inf< Index >() )
+   lf->modify_coefficient( i , coeff );
+  else
+   lf->add_variable( var , coeff );
+  }
  cost.clear();
  }
 
