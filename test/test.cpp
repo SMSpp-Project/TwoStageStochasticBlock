@@ -241,6 +241,74 @@ bool test_path_past_end( void ) {
  }
 
 /*--------------------------------------------------------------------------*/
+/// a SimpleConfiguration< int > that counts how many of its kind are alive
+
+class CountCfg : public SimpleConfiguration< int > {
+ public:
+ static inline int alive = 0;
+
+ explicit CountCfg( int v ) : SimpleConfiguration< int >( v ) { ++alive; }
+
+ ~CountCfg() override { --alive; }
+
+ [[nodiscard]] CountCfg * clone( void ) const override {
+  return( new CountCfg( f_value ) );
+  }
+ };
+
+/*--------------------------------------------------------------------------*/
+/// the TwoStageStochasticBlockSolution keeps a copy of its own of the inner
+/// Configuration, deleted with it: it reads the Solution of the scenarios
+/// after the Configuration given to get_Solution() is deleted, and clone()
+/// copies it; scale() scales the Solution of the scenarios
+
+bool test_solution_inner_config( void ) {
+ TestTSSB tssb;
+ auto x0 = tssb.add_scenario( 2 , true );
+ auto x1 = tssb.add_scenario( 2 , true );
+ for( Index j = 0 ; j < 2 ; ++j ) {
+  ( *x0 )[ j ].set_value( j + 1 );
+  ( *x1 )[ j ].set_value( j + 3 );
+  }
+
+ using SCPIC = SimpleConfiguration< std::pair< int , Configuration * > >;
+ auto solc = new SCPIC( std::pair< int , Configuration * >( 2 ,
+							new CountCfg( 0 ) ) );
+ auto sol = tssb.get_Solution( solc , true );
+ bool ok = ( CountCfg::alive == 2 );
+ delete solc;  // the Configuration of the caller, and its inner one
+ ok &= ( CountCfg::alive == 1 );
+ sol->read( & tssb );
+
+ auto e = sol->clone( true );
+ ok &= ( CountCfg::alive == 2 );
+ delete e;
+ ok &= ( CountCfg::alive == 1 );
+
+ auto s2 = sol->scale( 2 );
+ s2->write( & tssb );
+ for( Index j = 0 ; j < 2 ; ++j )
+  ok &= ( ( *x0 )[ j ].get_value() == 2 * ( j + 1 ) ) &&
+        ( ( *x1 )[ j ].get_value() == 2 * ( j + 3 ) );
+ delete s2;
+ delete sol;
+ ok &= ( CountCfg::alive == 0 );
+
+ // the inner SimpleConfiguration< int > of the bits from 3 on, here a
+ // ColRowSolution of each scenario
+ SimpleConfiguration< int > c( 2 + ( 2 << 3 ) );
+ auto si = tssb.get_Solution( & c , false );
+ for( auto & xj : *x0 )
+  xj.set_value( 0 );
+ si->write( & tssb );
+ delete si;
+ for( Index j = 0 ; j < 2 ; ++j )
+  ok &= ( ( *x0 )[ j ].get_value() == 2 * ( j + 1 ) );
+
+ return( ok );
+ }
+
+/*--------------------------------------------------------------------------*/
 /*--------------------------------- MAIN -----------------------------------*/
 /*--------------------------------------------------------------------------*/
 
@@ -306,9 +374,18 @@ int main( int argc , char ** argv )
   return( 1 );
   }
 
- // Test 6: Load from nc4 file if provided
+ // Test 6: the inner Configuration of the Solution is its own
+ cout << "Test 6: inner Configuration of the Solution...";
+ if( test_solution_inner_config() )
+  cout << " SUCCESS" << endl;
+ else {
+  cout << " FAILED" << endl;
+  return( 1 );
+  }
+
+ // Test 7: Load from nc4 file if provided
  if( argc > 1 ) {
-  cout << "Test 6: Loading from " << argv[ 1 ] << "...";
+  cout << "Test 7: Loading from " << argv[ 1 ] << "...";
   try {
    netCDF::NcFile dataFile( argv[ 1 ] , netCDF::NcFile::read );
    auto * block = Block::new_Block( dataFile , nullptr );

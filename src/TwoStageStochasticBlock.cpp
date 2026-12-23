@@ -578,8 +578,10 @@ Solution * TwoStageStochasticBlock::get_Solution( Configuration * solc ,
  if( auto config = dynamic_cast< SimpleConfiguration< int > * >( solc ) ) {
   wsol = config->f_value & 7;        // only save the first three bits
   int wssol = config->f_value >> 3;  // shift right clearing them
-  if( wssol )
-   sol->set_inner_Config( new SimpleConfiguration< int >( wssol ) );
+  if( wssol ) {  // the Solution keeps a copy of its own
+   SimpleConfiguration< int > inner( wssol );
+   sol->set_inner_Config( & inner );
+   }
   }
  else
   if( auto config =
@@ -994,8 +996,13 @@ TwoStageStochasticBlockSolution * TwoStageStochasticBlockSolution::scale(
   for( auto & hanij : hani )
    hanij *= factor;
 
- for( auto ssi : sol->v_scenario_solutions )
-  ssi->scale( factor );
+ for( auto & ssi : sol->v_scenario_solutions ) {
+  if( ! ssi )
+   continue;
+  auto scenario_solution = ssi;
+  ssi = scenario_solution->scale( factor );
+  delete scenario_solution;
+  }
 
  for( auto & dvi : sol->v_dual_values )
   for( auto & dvij : dvi )
@@ -1061,11 +1068,16 @@ TwoStageStochasticBlockSolution * TwoStageStochasticBlockSolution::clone(
 {
  auto sol = new TwoStageStochasticBlockSolution();
 
+ // the same Configuration
+ sol->set_inner_Config( f_inner_Config );
+ sol->f_scenario_solution_fprefix = f_scenario_solution_fprefix;
+
  if( ! empty ) {
   sol->v_here_and_now = v_here_and_now;
   sol->v_scenario_solutions.resize( v_scenario_solutions.size() );
   for( std::size_t i = 0 ; i < v_scenario_solutions.size() ; ++i )
-   sol->v_scenario_solutions[ i ] = v_scenario_solutions[ i ]->clone();
+   if( v_scenario_solutions[ i ] )
+    sol->v_scenario_solutions[ i ] = v_scenario_solutions[ i ]->clone();
   sol->v_dual_values = v_dual_values;
   }
 

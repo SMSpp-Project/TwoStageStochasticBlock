@@ -655,7 +655,9 @@ namespace SMSpp_di_unipi_it {
   * Solution of the individual scenario; if such values are 0, no
   * Configuration is passed (the default is used). If a
   * SimpleConfiguration< std::pair< int , Configuration * > is used, then its
-  * f_value->second is passed to the inner get_Solution() instead.
+  * f_value->second is passed to the inner get_Solution() instead. The
+  * Solution keeps a copy of its own of either [see set_inner_Config()], so
+  * solc stays of the caller.
   *
   * Note that, although the method clearly returns a
   * TwoStageStochasticBlockSolution, formally the return type is Solution *.
@@ -881,6 +883,7 @@ class TwoStageStochasticBlockSolution : public Solution
  ~TwoStageStochasticBlockSolution() override {
   for( auto si : v_scenario_solutions )
    delete( si );
+  delete( f_inner_Config );
   }
 
 /*- METHODS DESCRIBING THE BEHAVIOR OF A TwoStageStochasticBlockSolution ---*/
@@ -982,7 +985,10 @@ class TwoStageStochasticBlockSolution : public Solution
   * cfg->first is used to fill the f_scenario_solution_fprefix field, which
   * then means that in deserialize() the Solution to the scenario Block is
   * written into files with that as a prefix rather than as sub-groups; see
-  * the comments to serialize(). */
+  * the comments to serialize(). The TwoStageStochasticBlockSolution keeps
+  * a copy of its own of the Configuration (that of cfg->second in the case
+  * above), deleted with it and copied by clone(): \p cfg stays of the
+  * caller. */
 
  void set_inner_Config( Configuration * cfg ) {
   using SCPSCp = SimpleConfiguration< std::pair< std::string ,
@@ -992,7 +998,8 @@ class TwoStageStochasticBlockSolution : public Solution
    cfg = sscfg->f_value.second;
    }
 
-  f_inner_Config = cfg;
+  delete( f_inner_Config );
+  f_inner_Config = cfg ? cfg->clone() : nullptr;
   }
 
 /*-------------------- PROTECTED PART OF THE CLASS -------------------------*/
@@ -1015,7 +1022,7 @@ class TwoStageStochasticBlockSolution : public Solution
  ///< values of here_and_now variables, divided into their groups
 
  Configuration * f_inner_Config;
- ///< the Configuration for scenario Solution
+ ///< the Configuration for scenario Solution, owned
 
  std::vector< Solution * > v_scenario_solutions;
  ///< solutions for each scenario

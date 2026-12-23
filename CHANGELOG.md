@@ -40,6 +40,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- the `TwoStageStochasticBlockSolution` keeps a copy of its own of the
+  `Configuration` of the `Solution` of the scenarios, deleted with it and
+  copied by `clone()`: before, `get_Solution()` leaked the
+  `SimpleConfiguration< int >` it made of the bits from 3 on, and kept the
+  pointer to the inner `Configuration` of a
+  `SimpleConfiguration< std::pair< int , Configuration * > >`, which its
+  owner deletes; `set_inner_Config()` copies its argument
+
+- `TwoStageStochasticBlockSolution::scale()` scales the `Solution` of the
+  scenarios, whose scaled copies it dropped (leaking them), leaving them
+  as they were
+
 - `take_Benders_cost()` sets the coefficient of the Variable to 0 instead of
   taking the Variable out of the LinearFunction, and
   `give_back_Benders_cost()` writes it back: a Block that keeps its
