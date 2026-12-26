@@ -619,11 +619,23 @@ namespace SMSpp_di_unipi_it {
   * \f]
   * written as dynamic FRowConstraint. The cost of the design is taken out of
   * the Objective of every leaf, where it is a term of a LinearFunction, and
-  * summed into that of the root: the value of a leaf can then only decrease
-  * as x grows, which is what the sign of a Benders cut is read off. The
-  * sub-Block carries the weight of the ancestors of its leaf below this
+  * summed into that of the root: the value of a sub-Block can then only
+  * decrease as x grows, which is what the sign of a Benders cut is read off.
+  * The sub-Block carries the weight of the ancestors of its leaf below this
   * Block [see Block::get_objective_weight()], which the leaf, once moved,
   * would lose.
+  *
+  * The form is the problem only under the hypothesis of *monotone
+  * recourse*: in every leaf, raising the here-and-now Variable from x to
+  * x' >= x never increases the value of the rest of the leaf, i.e., a
+  * capacity that is not used costs nothing there. The coupling lets the
+  * copy x^\ell stay below x, hence the value of a sub-Block is the least
+  * value of its leaf over all the x^\ell <= x, and when the hypothesis
+  * does not hold (e.g., the Variable is a commitment whose imbalance is
+  * paid both ways, or the leaf has rows that bound x^\ell from below) the
+  * form is a relaxation of the problem, and its optimal value a lower bound
+  * on that of this Block, not the value itself. The hypothesis is not
+  * checked.
   *
   * The leaves are moved into the returned AbstractBlock rather than copied,
   * hence this TwoStageStochasticBlock cannot be used until
@@ -788,7 +800,9 @@ namespace SMSpp_di_unipi_it {
 				    std::vector< ColVariable > * z = nullptr );
 
  /// adds to \p b the dynamic group \p name of the rows u_j - z_j <= 0, the
- /// coupling of a copy u to its master z
+ /// coupling of a copy u to its master z, which is exact only under the
+ /// hypothesis of monotone recourse, a relaxation otherwise [see
+ /// get_Benders_form()]
  static void add_Benders_link( AbstractBlock * b ,
 			       const std::vector< ColVariable * > & u ,
 			       const std::vector< ColVariable * > & z ,

@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- the Doxygen of `get_Benders_form()` and `add_Benders_link()` states the
+  hypothesis under which the coupling u - z <= 0 of the Benders form is
+  exact, monotone recourse (raising the here-and-now Variable never
+  increases the value of a leaf), and that the form is a relaxation of the
+  problem where it does not hold
+
 - `get_Benders_form()` and `give_back_Benders_form()` are virtual, so that a
   derived class gives its own form, and their steps (the copies of the
   master, with their box and integrality, the cost taken out of the leaves
