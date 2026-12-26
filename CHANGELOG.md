@@ -46,6 +46,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `TwoStageStochasticBlock_test` gives its scenarios the deleters of their
+  `Variable` and has them delete their `Objective`, neither of which an
+  `AbstractBlock` deletes
+
 - `give_back_Benders_form()` no longer leaks the `Objective` of the form
   and of its wrappers, nor the containers of the copies of the design, of
   their boxes and of the coupling rows: `add_Benders_copies()` and

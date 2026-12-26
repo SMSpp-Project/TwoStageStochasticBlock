@@ -44,6 +44,20 @@ using namespace SMSpp_di_unipi_it;
 
 using Index = Block::Index;
 
+/// an AbstractBlock that deletes its Objective, which an AbstractBlock does
+/// not do with one given to it by set_objective() [see Block::set_objective()]
+
+class OwnBlock : public AbstractBlock {
+ public:
+ explicit OwnBlock( Block * father = nullptr ) : AbstractBlock( father ) {}
+ ~OwnBlock() override {
+  const auto obj = get_objective();
+  reset_objective();
+  delete obj;
+  }
+ };
+
+/*--------------------------------------------------------------------------*/
 /// a TwoStageStochasticBlock whose scenarios and paths are given in C++
 
 class TestTSSB : public TwoStageStochasticBlock {
@@ -54,9 +68,12 @@ class TestTSSB : public TwoStageStochasticBlock {
  /// linear, max_j x_j otherwise; returns x
 
  std::vector< ColVariable > * add_scenario( Index n , bool linear ) {
-  auto b = new AbstractBlock( this );
+  auto b = new OwnBlock( this );
   auto x = new std::vector< ColVariable >( n );
   b->add_static_variable( *x , "x" );
+  // which b deletes [see BaseGroup::set_storage_deleter()]
+  b->get_static_variable_groups().back()->set_storage_deleter(
+					       [ x ]( void ) { delete x; } );
   Function * f;
   if( linear ) {
    LinearFunction::v_coeff_pair cp;
