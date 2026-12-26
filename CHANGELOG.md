@@ -40,6 +40,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `deserialize()` gives the probability of each scenario as the weight of
+  the Objective of its copy with no `Modification`: the `BlockWeightMod` of
+  `eModBlck` reached the copy, being built, as an abstract `Modification`,
+  which a `:Block` that rejects the ones it does not know (e.g.,
+  `CapacitatedFacilityLocationBlock`) threw on; the unit test reads one of
+  such `Block` with two probabilities
+
+- a `deserialize()` that throws leaves the original inner `Block` in the
+  `StochasticBlock` and each copy either in the scenarios or deleted, so that
+  the destructor deletes every `Block` once: the copy that was the inner
+  `Block` when the exception came was deleted twice, by the destructor and
+  by the one of the `StochasticBlock`, and `new_Block()` died of it in place
+  of returning `nullptr`; the unit test makes the second and the third
+  deserialization of a `Block` throw
+
 - the `TwoStageStochasticBlockSolution` keeps a copy of its own of the
   `Configuration` of the `Solution` of the scenarios, deleted with it and
   copied by `clone()`: before, `get_Solution()` leaked the

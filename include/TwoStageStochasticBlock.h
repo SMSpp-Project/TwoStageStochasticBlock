@@ -37,6 +37,8 @@
 
 #include "DiscreteScenarioSet.h"
 
+#include <memory>
+
 #include <tuple>
 
 /*--------------------------------------------------------------------------*/
@@ -239,7 +241,14 @@ namespace SMSpp_di_unipi_it {
   *
   * If a ScenarioGenerator group is present (e.g., DiscreteScenarioSet), it
   * will be automatically deserialized and used to apply scenario data to each
-  * block copy.
+  * block copy. The probability of each scenario becomes the weight of the
+  * Objective of its copy [see Block::set_objective_weight()] with no
+  * Modification, since nobody listens to a Block being built.
+  *
+  * If anything throws (e.g., the deserialization of a copy fails), the
+  * exception is propagated with every Block where the destructor deletes it
+  * once: the original inner Block back into the StochasticBlock and each
+  * copy either in the scenarios or already deleted.
   *
   * @param group A netCDF::NcGroup holding the data describing this
   *              TwoStageStochasticBlock.
@@ -266,10 +275,12 @@ namespace SMSpp_di_unipi_it {
   auto * sb = new_Block( StochasticBlock_group , this );
   stochastic_block = dynamic_cast< StochasticBlock * >(sb);
 
-  if( ! stochastic_block )
+  if( ! stochastic_block ) {
+   delete sb;
    throw( std::logic_error(
      "TwoStageStochasticBlock::deserialize: sub-Block is "
      "not a StochasticBlock." ) );
+   }
 
   // Save the original inner block to restore later
   auto * original_inner_block = stochastic_block->get_inner_block();
@@ -287,9 +298,9 @@ namespace SMSpp_di_unipi_it {
 
   if( has_discrete_scenarios ) {
    // Create and deserialize the DiscreteScenarioSet
-   auto * dss = new DiscreteScenarioSet();
+   auto dss = std::make_unique< DiscreteScenarioSet >();
    dss->deserialize( DiscreteScenarioSet_group );
-   scenario_generator = dss; // Always owned
+   scenario_generator = dss.release(); // Always owned
 
    // Initialize the scenario generator
    scenario_generator->init_representative_pool( f_number_scenarios );
@@ -305,54 +316,70 @@ namespace SMSpp_di_unipi_it {
   if( has_scenarios && ( ! has_discrete_scenarios ) )
    scenario_generator->reset_pool();
 
-  // Create blocks with scenarios applied using StochasticBlock as applicator
-  for( Index i = 0; i < f_number_scenarios ; ++i ) {
-   // Create a fresh copy of the inner block through deserialization
-   Block * block_copy = new_Block( Block_group , this );
+  // Create blocks with scenarios applied using StochasticBlock as applicator;
+  // whatever throws in between, the original inner block goes back into the
+  // StochasticBlock and each copy is either in v_Block or deleted, so that
+  // the destructor deletes every Block once
+  try {
+   for( Index i = 0; i < f_number_scenarios ; ++i ) {
+    // Create a fresh copy of the inner block through deserialization
+    std::unique_ptr< Block > block_copy( new_Block( Block_group , this ) );
 
-   if( ! block_copy )
-    throw( std::logic_error(
-     "TwoStageStochasticBlock::deserialize: failed to create block copy "
-     "through deserialization for scenario " +
-     std::to_string( i ) ) );
+    if( ! block_copy )
+     throw( std::logic_error(
+      "TwoStageStochasticBlock::deserialize: failed to create block copy "
+      "through deserialization for scenario " +
+      std::to_string( i ) ) );
 
-   if( has_scenarios ) {
-    // Apply scenario data from the generator (own DiscreteScenarioSet or an
-    // externally-provided view onto a shared scenario tree)
-    // 1. Set the copy as inner block of StochasticBlock (don't destroy
-    //    previous)
-    stochastic_block->set_inner_block( block_copy , false );
+    if( has_scenarios ) {
+     // Apply scenario data from the generator (own DiscreteScenarioSet or an
+     // externally-provided view onto a shared scenario tree)
+     // 1. Set the copy as inner block of StochasticBlock (don't destroy
+     //    previous)
+     stochastic_block->set_inner_block( block_copy.get() , false );
 
-    // 2. Update all DataMapping callers to point to the new block
-    const auto & data_mappings = stochastic_block->get_data_mappings();
-    for( auto & dm : data_mappings )
-     dm->set_caller_from_reference( block_copy );
+     // 2. Update all DataMapping callers to point to the new block
+     const auto & data_mappings = stochastic_block->get_data_mappings();
+     for( auto & dm : data_mappings )
+      dm->set_caller_from_reference( block_copy.get() );
 
-    // 3. Apply the current scenario through StochasticBlock, keeping its
-    //    probability [see get_leaf_probability()]
-    v_scenario_probability.push_back(
-                  scenario_generator->get_current_scenario_probability() );
-    auto scenario_data = scenario_generator->get_current_scenario();
-    // Convert span to vector for compatibility with set_data
-    std::vector scenario_vec( scenario_data.begin() , scenario_data.end() );
-    stochastic_block->set_data( scenario_vec );
+     // 3. Apply the current scenario through StochasticBlock, keeping its
+     //    probability [see get_leaf_probability()]
+     v_scenario_probability.push_back(
+                   scenario_generator->get_current_scenario_probability() );
+     auto scenario_data = scenario_generator->get_current_scenario();
+     // Convert span to vector for compatibility with set_data
+     std::vector scenario_vec( scenario_data.begin() , scenario_data.end() );
+     stochastic_block->set_data( scenario_vec );
 
-    // Move to next scenario for next iteration
-    if( i < f_number_scenarios - 1 )
-     scenario_generator->next_scenario();
+     // Move to next scenario for next iteration
+     if( i < f_number_scenarios - 1 )
+      scenario_generator->next_scenario();
+    }
+
+    // Add the block to v_Block
+    v_Block.push_back( block_copy.release() );
    }
 
-   // Add the block to v_Block
-   v_Block.push_back( block_copy );
-  }
-
-  // the probability of each scenario is the weight of the Objective of its
-  // copy [see Block::set_objective_weight()], times the one it has read;
-  // nobody listens to the copies yet, hence the weight can be set
-  for( Index i = 0 ; i < v_scenario_probability.size() ; ++i )
-   if( v_scenario_probability[ i ] != 1 )
-    v_Block[ i ]->set_objective_weight( v_Block[ i ]->get_objective_weight()
-                                        * v_scenario_probability[ i ] );
+   // the probability of each scenario is the weight of the Objective of its
+   // copy [see Block::set_objective_weight()], times the one it has read;
+   // the copies are being built and nobody listens to them, hence the weight
+   // is set with no Modification, which a Block reading its own abstract
+   // Modification would be asked to make sense of
+   for( Index i = 0 ; i < v_scenario_probability.size() ; ++i )
+    if( v_scenario_probability[ i ] != 1 )
+     v_Block[ i ]->set_objective_weight( v_Block[ i ]->get_objective_weight()
+                                         * v_scenario_probability[ i ] ,
+                                         eNoMod );
+   }
+  catch( ... ) {
+   stochastic_block->set_inner_block( original_inner_block , false );
+   for( const auto & dm : stochastic_block->get_data_mappings() )
+    dm->set_caller_from_reference( original_inner_block );
+   for( auto * block_copy : v_Block )
+    block_copy->set_f_Block( this );
+   throw;
+   }
 
   // Restore the original inner block, re-pointing the DataMapping callers
   // (which the scenario loop above left inside the last block copy) back

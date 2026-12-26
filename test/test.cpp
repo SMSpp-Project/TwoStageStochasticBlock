@@ -25,6 +25,8 @@
 
 #include "PolyhedralFunction.h"
 
+#include "SMSnetCDF.h"
+
 #include <cstdio>
 #include <iostream>
 #include <set>
@@ -309,6 +311,102 @@ bool test_solution_inner_config( void ) {
  }
 
 /*--------------------------------------------------------------------------*/
+/// an AbstractBlock that refuses any abstract Modification, as a :Block
+/// keeping a physical representation does with those it does not know, and
+/// whose deserialize() fails at the call s_fail_at (none if 0)
+
+class PickyBlock : public AbstractBlock {
+ public:
+ static inline int s_calls = 0;    ///< the calls to deserialize() so far
+ static inline int s_fail_at = 0;  ///< the call that throws
+
+ explicit PickyBlock( Block * father = nullptr ) : AbstractBlock( father ) {}
+
+ void deserialize( const netCDF::NcGroup & group ) override {
+  if( ++s_calls == s_fail_at )
+   throw( std::runtime_error( "PickyBlock::deserialize: asked to fail" ) );
+  AbstractBlock::deserialize( group );
+  }
+
+ void add_Modification( sp_Mod mod , ChnlName chnl = 0 ) override {
+  if( mod->concerns_Block() )
+   throw( std::invalid_argument( "PickyBlock::add_Modification: "
+                                 "unsupported Modification" ) );
+  AbstractBlock::add_Modification( mod , chnl );
+  }
+
+ SMSpp_insert_in_factory_h;
+ };
+
+SMSpp_insert_in_factory_cpp_1( PickyBlock );
+
+/*--------------------------------------------------------------------------*/
+/// a TwoStageStochasticBlock of PickyBlock with the given probabilities, in
+/// the group g, as deserialize() reads it
+
+static void write_picky_tssb( netCDF::NcGroup g ,
+                              const std::vector< double > & p )
+{
+ g.putAtt( "type" , "TwoStageStochasticBlock" );
+ g.addDim( "NumberScenarios" , p.size() );
+
+ auto sg = g.addGroup( "StochasticBlock" );
+ sg.putAtt( "type" , "StochasticBlock" );
+ sg.addGroup( "Block" ).putAtt( "type" , "PickyBlock" );
+
+ DiscreteScenarioSet dss;
+ dss.load_from_memory( std::vector< std::vector< double > >( p.size() ,
+                                                             { 0.0 } ) , p );
+ auto dg = g.addGroup( "DiscreteScenarioSet" );
+ dss.serialize( dg );
+ }
+
+/*--------------------------------------------------------------------------*/
+/// deserialize() gives the probabilities as the weights of the Objective of
+/// the copies with no Modification, which a :Block refusing the abstract
+/// Modification it does not know would throw on
+
+bool test_weights_no_Modification( void ) {
+ PickyBlock::s_calls = PickyBlock::s_fail_at = 0;
+ NcMemFile f;
+ write_picky_tssb( f.addGroup( "Block_0" ) , { 0.25 , 0.75 } );
+
+ std::unique_ptr< Block > b( Block::new_Block( f.getGroup( "Block_0" ) ,
+                                               nullptr ) );
+ auto tssb = dynamic_cast< TwoStageStochasticBlock * >( b.get() );
+ if( ! tssb )
+  return( false );
+
+ const auto & sub = tssb->get_nested_Blocks();
+ return( ( sub.size() == 2 ) &&
+         ( sub[ 0 ]->get_objective_weight() == 0.25 ) &&
+         ( sub[ 1 ]->get_objective_weight() == 0.75 ) );
+ }
+
+/*--------------------------------------------------------------------------*/
+/// a deserialize() that throws once a copy is the inner Block of the
+/// StochasticBlock leaves every Block where the destructor deletes it once:
+/// new_Block() deletes the half-built TwoStageStochasticBlock and returns
+/// nullptr, rather than dying of a double delete
+
+bool test_throwing_deserialize( void ) {
+ bool ok = true;
+ // the 1st call is the inner Block of the StochasticBlock, the 2nd and 3rd
+ // the copies of the scenarios
+ for( int fail_at : { 2 , 3 } ) {
+  PickyBlock::s_calls = 0;
+  PickyBlock::s_fail_at = fail_at;
+  NcMemFile f;
+  write_picky_tssb( f.addGroup( "Block_0" ) , { 0.5 , 0.5 } );
+  std::unique_ptr< Block > b( Block::new_Block( f.getGroup( "Block_0" ) ,
+                                                nullptr ) );
+  ok &= ( b == nullptr ) && ( PickyBlock::s_calls == fail_at );
+  }
+ PickyBlock::s_fail_at = 0;
+ return( ok );
+ }
+
+/*--------------------------------------------------------------------------*/
 /*--------------------------------- MAIN -----------------------------------*/
 /*--------------------------------------------------------------------------*/
 
@@ -383,9 +481,27 @@ int main( int argc , char ** argv )
   return( 1 );
   }
 
- // Test 7: Load from nc4 file if provided
+ // Test 7: the probabilities as weights with no Modification
+ cout << "Test 7: weights of a Block being read...";
+ if( test_weights_no_Modification() )
+  cout << " SUCCESS" << endl;
+ else {
+  cout << " FAILED" << endl;
+  return( 1 );
+  }
+
+ // Test 8: a deserialize() that throws
+ cout << "Test 8: deserialize() that throws...";
+ if( test_throwing_deserialize() )
+  cout << " SUCCESS" << endl;
+ else {
+  cout << " FAILED" << endl;
+  return( 1 );
+  }
+
+ // Test 9: Load from nc4 file if provided
  if( argc > 1 ) {
-  cout << "Test 7: Loading from " << argv[ 1 ] << "...";
+  cout << "Test 9: Loading from " << argv[ 1 ] << "...";
   try {
    netCDF::NcFile dataFile( argv[ 1 ] , netCDF::NcFile::read );
    auto * block = Block::new_Block( dataFile , nullptr );
