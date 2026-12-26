@@ -34,6 +34,8 @@
 
 #include "OneVarConstraint.h"
 
+#include <functional>
+
 /*--------------------------------------------------------------------------*/
 /*------------------------- NAMESPACE AND USING ----------------------------*/
 /*--------------------------------------------------------------------------*/
@@ -358,9 +360,9 @@ void TwoStageStochasticBlock::give_back_Benders_form( AbstractBlock * form )
  for( Index l = 0 ; l < subs.size() ; ++l )
   give_back_Benders_leaf( subs[ l ] , v_Benders_father[ l ] );
 
- // the coupling refers to the Variable of the leaves, which are alive, so
- // deleting the form unregisters it from them
- delete form;
+ // the coupling refers to the Variable of the leaves, which are alive,
+ // and it is taken out of them before the form goes
+ delete_Benders_form( form );
 
  // the cost of the design back where it was
  give_back_Benders_cost( v_Benders_cost );
@@ -404,8 +406,14 @@ std::vector< ColVariable > * TwoStageStochasticBlock::add_Benders_copies(
   ( *bnd )[ j ].set_rhs( up );
   }
 
+ // b disposes of both, as an AbstractBlock deletes only the containers it
+ // is told how to [see BaseGroup::set_storage_deleter()]
  b->add_static_variable( *x , std::string( name ) );
+ b->get_static_variable_groups().back()->set_storage_deleter(
+					       [ x ]( void ) { delete x; } );
  b->add_static_constraint( *bnd , std::string( bname ) );
+ b->get_static_constraint_groups().back()->set_storage_deleter(
+					     [ bnd ]( void ) { delete bnd; } );
  return( x );
 
  }  // end( TwoStageStochasticBlock::add_Benders_copies )
@@ -502,8 +510,47 @@ void TwoStageStochasticBlock::add_Benders_link( AbstractBlock * b ,
   ++j;
   }
  b->add_dynamic_constraint( *cns , std::string( name ) );
+ b->get_dynamic_constraint_groups().back()->set_storage_deleter(
+					     [ cns ]( void ) { delete cns; } );
 
  }  // end( TwoStageStochasticBlock::add_Benders_link )
+
+/*--------------------------------------------------------------------------*/
+
+void TwoStageStochasticBlock::delete_Benders_form( AbstractBlock * form )
+{
+ /* The rows of the form are emptied first, which takes them out of the
+  * Constraint the Variable of the leaves are active in: the destructor of
+  * an AbstractBlock only clear()-s them, which is right for the Variable
+  * that go with it but would leave the leaves with rows that are no longer
+  * there. The Objective of the form and of its sub-Block, given to them by
+  * set_objective(), are not deleted by an AbstractBlock, hence they are
+  * deleted here, once the destructor has clear()-ed them. */
+
+ std::vector< Objective * > objs;
+ std::function< void( Block * ) > empty = [ & ]( Block * b ) {
+  auto rows = [ & ]( const Vec_Group & groups ) {
+   for( const auto & group : groups )
+    if( group && ( ! group->is_indirect() ) )
+     group->for_each_as< FRowConstraint >( []( FRowConstraint & row ) {
+      row.set_function( nullptr , eNoMod );
+      } );
+   };
+  rows( b->get_static_constraint_groups() );
+  rows( b->get_dynamic_constraint_groups() );
+  if( b->get_objective() )
+   objs.push_back( b->get_objective() );
+  for( auto sb : b->get_nested_Blocks() )
+   empty( sb );
+  };
+ empty( form );
+
+ delete form;
+
+ for( auto obj : objs )
+  delete obj;
+
+ }  // end( TwoStageStochasticBlock::delete_Benders_form )
 
 /*--------------------------------------------------------------------------*/
 

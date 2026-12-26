@@ -773,6 +773,12 @@ namespace SMSpp_di_unipi_it {
  /// writes back into the leaves the terms that take_Benders_cost() took
  static void give_back_Benders_cost( BendersCost & cost );
 
+ /// deletes \p form, out of which the leaves must have been taken, its
+ /// rows taken out of the Variable they are on and the Objective of it and
+ /// of its sub-Block deleted too, which an AbstractBlock does not delete
+ /// [see give_back_Benders_form()]
+ static void delete_Benders_form( AbstractBlock * form );
+
  /// gives \p b the Objective min c x + 0 z of a master of the Benders form,
  /// each master Variable entering it, those that cost nothing with a zero
  /// coefficient [see get_Benders_form()]

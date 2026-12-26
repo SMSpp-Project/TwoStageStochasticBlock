@@ -40,6 +40,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `give_back_Benders_form()` no longer leaks the `Objective` of the form
+  and of its wrappers, nor the containers of the copies of the design, of
+  their boxes and of the coupling rows: `add_Benders_copies()` and
+  `add_Benders_link()` tell the `AbstractBlock` to delete the containers,
+  and `delete_Benders_form()` deletes the form and then its `Objective`,
+  which an `AbstractBlock` does not delete, after taking the coupling rows
+  out of the `Variable` of the leaves, which the destructor of an
+  `AbstractBlock` would only `clear()`
+
 - `deserialize()` gives the probability of each scenario as the weight of
   the Objective of its copy with no `Modification`: the `BlockWeightMod` of
   `eModBlck` reached the copy, being built, as an abstract `Modification`,
