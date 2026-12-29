@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- the coupling u - z of the leaves to the master copy of
+  `get_Benders_form()` is an equality by default, which makes the form the
+  problem whatever the recourse, and u - z <= 0 only when bit 1 of the
+  `f_static_constraints_Configuration` declares the recourse monotone (it
+  was u - z <= 0 always, a relaxation where the recourse is not monotone);
+  `add_Benders_link()` takes the sense as an argument
+
 - the Doxygen of `get_Benders_form()` and `add_Benders_link()` states the
   hypothesis under which the coupling u - z <= 0 of the Benders form is
   exact, monotone recourse (raising the here-and-now Variable never
@@ -45,6 +52,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   compiler [see `SMSppModule.cmake` of SMS++]; CMake 3.24 or later is needed
 
 ### Fixed
+
+- bit 0 alone of the `f_static_constraints_Configuration` chooses the
+  anchor or the sequential non-anticipativity, which any nonzero value
+  chose before
 
 - `TwoStageStochasticBlock_test` gives its scenarios the deleters of their
   `Variable` and has them delete their `Objective`, neither of which an

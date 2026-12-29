@@ -30,6 +30,7 @@
 #include <cstdio>
 #include <iostream>
 #include <set>
+#include <sstream>
 
 /*--------------------------------------------------------------------------*/
 /*-------------------------------- USING -----------------------------------*/
@@ -257,6 +258,78 @@ bool test_path_past_end( void ) {
  try { tssb.generate_abstract_constraints(); }
  catch( const std::invalid_argument & ) { return( true ); }
  return( false );
+ }
+
+/*--------------------------------------------------------------------------*/
+/// the coupling of the Benders form is u - z = 0 by default and u - z <= 0
+/// when bit 1 of the f_static_constraints_Configuration declares the
+/// recourse monotone, bit 0 still choosing the non-anticipativity alone,
+/// and the form gives the leaves back to the TwoStageStochasticBlock
+
+bool test_link_sense( void ) {
+ for( int value : { 0 , 1 , 2 , 3 } ) {
+  TestTSSB tssb;
+  auto x0 = tssb.add_scenario( 3 , true );
+  tssb.add_scenario( 3 , true );
+  tssb.add_scenario( 3 , true );
+  tssb.set_here_and_now( x0 , { 0 , 2 } );
+
+  std::istringstream cfg( "BlockConfig 0 2 * SimpleConfiguration<int> " +
+			  std::to_string( value ) +
+			  " * * * * * * * * *" );
+  tssb.set_BlockConfig( static_cast< BlockConfig * >(
+				       Configuration::deserialize( cfg ) ) );
+  tssb.generate_abstract_variables();
+  tssb.generate_abstract_constraints();
+  tssb.generate_objective();
+
+  // bit 0 alone chooses the non-anticipativity: x^0 - x^s, x^{s-1} - x^s
+  auto & nac = tssb.here_and_now_const;
+  auto lf = static_cast< LinearFunction * >(
+				       nac[ 1 ][ 0 ][ 0 ].get_function() );
+  const bool seq = ( lf->get_v_var()[ 0 ].first != & ( *x0 )[ 0 ] );
+  if( seq != bool( value & 1 ) )
+   return( false );
+
+  const double lhs = ( value & 2 ) ? - Inf< double >() : 0;
+  auto rows_ok = [ & ]( Block * b , Index groups ) {
+   if( b->get_dynamic_constraint_groups().size() != groups )
+    return( false );
+   for( const auto & g : b->get_dynamic_constraint_groups() ) {
+    Index nr = 0;
+    bool ok = true;
+    g->for_each_as< FRowConstraint >( [ & ]( FRowConstraint & c ) {
+     ++nr;
+     ok &= ( c.get_lhs() == lhs ) && ( c.get_rhs() == 0 );
+     } );
+    if( ( ! ok ) || ( nr != 2 ) )
+     return( false );
+    }
+   return( true );
+   };
+
+  auto bf = tssb.get_Benders_form();
+  bool ok = bf && ( bf->get_nested_Blocks().size() == 3 );
+  if( ok )
+   for( auto sb : bf->get_nested_Blocks() )
+    ok &= rows_ok( sb , 1 );
+  tssb.give_back_Benders_form( bf );
+  if( ! ok )
+   return( false );
+
+  // the leaves are back, with the cost of the design
+  for( Index s = 0 ; s < 3 ; ++s ) {
+   if( tssb.get_sub_Block( s )->get_f_Block() != & tssb )
+    return( false );
+   auto obj = static_cast< FRealObjective * >(
+				  tssb.get_sub_Block( s )->get_objective() );
+   auto of = static_cast< LinearFunction * >( obj->get_function() );
+   if( ( of->get_coefficient( 0 ) != 1 ) ||
+       ( of->get_coefficient( 2 ) != 1 ) )
+    return( false );
+   }
+  }
+ return( true );
  }
 
 /*--------------------------------------------------------------------------*/
@@ -516,9 +589,18 @@ int main( int argc , char ** argv )
   return( 1 );
   }
 
- // Test 9: Load from nc4 file if provided
+ // Test 9: the sense of the coupling of the Benders form
+ cout << "Test 9: sense of the coupling of the Benders form...";
+ if( test_link_sense() )
+  cout << " SUCCESS" << endl;
+ else {
+  cout << " FAILED" << endl;
+  return( 1 );
+  }
+
+ // Test 10: Load from nc4 file if provided
  if( argc > 1 ) {
-  cout << "Test 9: Loading from " << argv[ 1 ] << "...";
+  cout << "Test 10: Loading from " << argv[ 1 ] << "...";
   try {
    netCDF::NcFile dataFile( argv[ 1 ] , netCDF::NcFile::read );
    auto * block = Block::new_Block( dataFile , nullptr );

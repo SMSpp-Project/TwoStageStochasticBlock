@@ -101,7 +101,7 @@ void TwoStageStochasticBlock::generate_abstract_constraints(
  if( ( ! stcc ) && f_BlockConfig )
   stcc = f_BlockConfig->f_static_constraints_Configuration;
  if( auto sci = dynamic_cast< SimpleConfiguration< int > * >( stcc ) )
-  gen_seq_anchr_cnstrs = sci->f_value;
+  gen_seq_anchr_cnstrs = sci->f_value & 1;  // bit 1 is the monotone one
 
  // Precompute variables for each scenario t, path i, and variable j
  boost::multi_array< std::vector< ColVariable * > , 2 > here_and_now_vars;
@@ -291,6 +291,17 @@ TwoStageStochasticBlock::get_first_stage_variables( void ) const
 
 /*--------------------------------------------------------------------------*/
 
+bool TwoStageStochasticBlock::monotone_recourse( void ) const
+{
+ if( f_BlockConfig )
+  if( auto sci = dynamic_cast< SimpleConfiguration< int > * >(
+		       f_BlockConfig->f_static_constraints_Configuration ) )
+   return( sci->f_value & 2 );
+ return( false );
+ }
+
+/*--------------------------------------------------------------------------*/
+
 AbstractBlock * TwoStageStochasticBlock::get_Benders_form( void )
 {
  const Index L = get_number_leaves();
@@ -316,6 +327,8 @@ AbstractBlock * TwoStageStochasticBlock::get_Benders_form( void )
   if( xk[ l ].size() != n )
    return( nullptr );
 
+ const bool monotone = monotone_recourse();
+
  auto root = new AbstractBlock();
  auto x = add_Benders_copies( root , xk[ 0 ] , "x" , "design bound" );
 
@@ -335,7 +348,7 @@ AbstractBlock * TwoStageStochasticBlock::get_Benders_form( void )
  for( Index l = 0 ; l < L ; ++l ) {
   auto sub = add_Benders_wrapper( root , get_leaf_block( l ) , this ,
 				  v_Benders_father );
-  add_Benders_link( sub , xk[ l ] , xp , "link" );
+  add_Benders_link( sub , xk[ l ] , xp , "link" , monotone );
   }
 
  return( root );
@@ -496,7 +509,8 @@ void TwoStageStochasticBlock::add_Benders_objective( Block * b ,
 void TwoStageStochasticBlock::add_Benders_link( AbstractBlock * b ,
 				       const std::vector< ColVariable * > & u ,
 				       const std::vector< ColVariable * > & z ,
-				       const std::string & name )
+				       const std::string & name ,
+				       bool monotone )
 {
  auto cns = new std::list< FRowConstraint >( u.size() );
  Index j = 0;
@@ -505,7 +519,7 @@ void TwoStageStochasticBlock::add_Benders_link( AbstractBlock * b ,
   lf->add_variable( u[ j ] , 1 );
   lf->add_variable( z[ j ] , -1 );
   c.set_function( lf );
-  c.set_lhs( - Inf< double >() );
+  c.set_lhs( monotone ? - Inf< double >() : 0 );
   c.set_rhs( 0 );
   ++j;
   }

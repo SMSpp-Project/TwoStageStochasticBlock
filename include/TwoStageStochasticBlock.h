@@ -183,7 +183,9 @@ namespace SMSpp_di_unipi_it {
   *
   * - 1: sequential, \f$x^{s-1} = x^s\f$ for \f$s = 1, \dots, S - 1\f$.
   *
-  * Any nonzero value gives the sequential form. The two forms define the
+  * Only bit 0 of the value chooses the form; bit 1 (value 2) declares the
+  * recourse monotone, which changes the coupling of the Benders form [see
+  * get_Benders_form()] and not these constraints. The two forms define the
   * same set and the same Lagrangian bound, but the dual of the anchor one
   * is better conditioned, by the following argument of ours (no source):
   * the rows of the anchor form are \f$ e_0 - e_s \f$, those of the
@@ -615,22 +617,27 @@ namespace SMSpp_di_unipi_it {
   * OneVarConstraint), its Objective is the cost of the design, and it has
   * one sub-Block per leaf, which holds the leaf and the coupling
   * \f[
-  *   x^\ell_j - x_j \leq 0 \qquad j = 1 , \ldots , n
+  *   x^\ell_j - x_j = 0 \qquad j = 1 , \ldots , n
   * \f]
-  * written as dynamic FRowConstraint. The cost of the design is taken out of
-  * the Objective of every leaf, where it is a term of a LinearFunction, and
-  * summed into that of the root: the value of a sub-Block can then only
-  * decrease as x grows, which is what the sign of a Benders cut is read off.
-  * The sub-Block carries the weight of the ancestors of its leaf below this
+  * written as dynamic FRowConstraint, or x^\ell_j - x_j <= 0 if bit 1 of
+  * the f_static_constraints_Configuration of the BlockConfig (a
+  * SimpleConfiguration< int >) declares the recourse monotone [see
+  * generate_abstract_constraints()]; since SMS++ 0.9.0 the equality is the
+  * default, the inequality being always used before. The cost of the
+  * design is taken out of the Objective of every leaf, where it is a term
+  * of a LinearFunction, and summed into that of the root, which pays it
+  * once; with the inequality, the value of a sub-Block can then only
+  * decrease as x grows, hence its Benders cuts never increase in x. The
+  * sub-Block carries the weight of the ancestors of its leaf below this
   * Block [see Block::get_objective_weight()], which the leaf, once moved,
   * would lose.
   *
-  * The form is the problem only under the hypothesis of *monotone
-  * recourse*: in every leaf, raising the here-and-now Variable from x to
-  * x' >= x never increases the value of the rest of the leaf, i.e., a
-  * capacity that is not used costs nothing there. The coupling lets the
-  * copy x^\ell stay below x, hence the value of a sub-Block is the least
-  * value of its leaf over all the x^\ell <= x, and when the hypothesis
+  * The form with the inequality is the problem only under the hypothesis of
+  * *monotone recourse*: in every leaf, raising the here-and-now Variable
+  * from x to x' >= x never increases the value of the rest of the leaf,
+  * i.e., a capacity that is not used costs nothing there. The coupling
+  * lets the copy x^\ell stay below x, hence the value of a sub-Block is the
+  * least value of its leaf over all the x^\ell <= x, and when the hypothesis
   * does not hold (e.g., the Variable is a commitment whose imbalance is
   * paid both ways, or the leaf has rows that bound x^\ell from below) the
   * form is a relaxation of the problem, and its optimal value a lower bound
@@ -799,14 +806,18 @@ namespace SMSpp_di_unipi_it {
 				    const std::vector< double > & c ,
 				    std::vector< ColVariable > * z = nullptr );
 
- /// adds to \p b the dynamic group \p name of the rows u_j - z_j <= 0, the
- /// coupling of a copy u to its master z, which is exact only under the
- /// hypothesis of monotone recourse, a relaxation otherwise [see
- /// get_Benders_form()]
+ /// adds to \p b the dynamic group \p name of the rows u_j - z_j <= 0 if
+ /// \p monotone, u_j - z_j = 0 otherwise, the coupling of a copy u to its
+ /// master z; the inequality is exact only under the hypothesis of
+ /// monotone recourse, a relaxation otherwise [see get_Benders_form()]
  static void add_Benders_link( AbstractBlock * b ,
 			       const std::vector< ColVariable * > & u ,
 			       const std::vector< ColVariable * > & z ,
-			       const std::string & name );
+			       const std::string & name , bool monotone );
+
+ /// whether bit 1 of the f_static_constraints_Configuration of the
+ /// BlockConfig declares the recourse monotone [see get_Benders_form()]
+ bool monotone_recourse( void ) const;
 
  /// the pointers to the Variable of \p v
  static std::vector< ColVariable * > Benders_pointers(
